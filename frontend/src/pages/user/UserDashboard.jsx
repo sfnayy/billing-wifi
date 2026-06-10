@@ -10,6 +10,7 @@ import ConfirmModal from '../../components/ConfirmModal';
 export default function UserDashboard() {
   const [packages, setPackages] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [subscriptions, setSubscriptions] = useState([]);
   const [activeSubscription, setActiveSubscription] = useState(null);
   const [timeLeft, setTimeLeft] = useState({ days: 0, hours: 0, minutes: 0, seconds: 0 });
   const [loading, setLoading] = useState(false);
@@ -45,6 +46,7 @@ export default function UserDashboard() {
 
         if (subRes && subRes.ok) {
             const subData = await subRes.json();
+            setSubscriptions(subData);
             const activeSub = subData.find(s => s.status === 1);
             if (activeSub) setActiveSubscription(activeSub);
         }
@@ -132,40 +134,213 @@ export default function UserDashboard() {
       return 'Selamat Malam';
   };
 
-  const downloadPDF = (invoice) => {
-    const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(22, 163, 74); 
-    doc.text('Bukti Tagihan WiFi (Invoice)', 14, 22);
+  const createWifiLogo = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
     
-    doc.setFontSize(11);
-    doc.setTextColor(100);
-    doc.text(`Tanggal Cetak: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, 14, 30);
-    doc.text(`Nama Pelanggan: ${user.name}`, 14, 36);
-    doc.text(`ID Tagihan: ${invoice.id}`, 14, 42);
+    // Background circle
+    ctx.fillStyle = '#2563eb'; // Brand blue (matching admin PDF)
+    ctx.beginPath();
+    ctx.arc(60, 60, 56, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Draw Wifi icon in white
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    
+    // Dot
+    ctx.beginPath();
+    ctx.arc(60, 85, 4, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Arcs
+    ctx.beginPath();
+    ctx.arc(60, 85, 20, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 40, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 60, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    return canvas.toDataURL('image/png');
+  };
 
+  const downloadPDF = (invoice) => {
+    const doc = new jsPDF({
+      orientation: 'p',
+      unit: 'mm',
+      format: [80, 150]
+    });
+
+    const logoBase64 = createWifiLogo();
+    const txCode = invoice.transactionCode || `TRX-${invoice.id.substring(0, 8).toUpperCase()}`;
+
+    doc.setProperties({
+      title: `Kuitansi NetBilling WiFi - ${txCode}`
+    });
+
+    // Logo (Centered, 12x12mm)
+    doc.addImage(logoBase64, 'PNG', 34, 10, 12, 12);
+
+    // Brand Name
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(37, 99, 235); // Brand blue (matching admin PDF)
+    doc.text('NetBilling', 40, 27, { align: 'center' });
+
+    // Subtitle
+    doc.setFontSize(7);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100);
+    doc.text('Sistem Billing WiFi Tercepat', 40, 31, { align: 'center' });
+
+    // Separator line (Dashed)
+    doc.setDrawColor(203, 213, 225); // Slate-300
+    doc.setLineWidth(0.3);
+    doc.setLineDash([1, 1], 0);
+    doc.line(8, 35, 72, 35);
+
+    // Transaction Details
+    doc.setFontSize(7.5);
+    doc.setTextColor(30, 41, 59); // Slate-800
+
+    // No. Transaksi
+    doc.setFont('helvetica', 'bold');
+    doc.text('No. Transaksi:', 8, 41);
+    doc.setFont('helvetica', 'normal');
+    doc.text(txCode, 72, 41, { align: 'right' });
+
+    // Tanggal
+    const invDateStr = new Date(invoice.invoiceDate).toLocaleDateString('id-ID', { 
+      day: 'numeric', 
+      month: 'long', 
+      year: 'numeric' 
+    });
+    doc.setFont('helvetica', 'bold');
+    doc.text('Tanggal:', 8, 46);
+    doc.setFont('helvetica', 'normal');
+    doc.text(invDateStr, 72, 46, { align: 'right' });
+
+    // Pelanggan
+    doc.setFont('helvetica', 'bold');
+    doc.text('Pelanggan:', 8, 51);
+    doc.setFont('helvetica', 'normal');
+    doc.text(user.name, 72, 51, { align: 'right' });
+
+    // Status
     let statusText = 'Tertunda';
     if (invoice.status === 1 || invoice.status === 'success' || invoice.status === 'settlement') statusText = 'Lunas';
     if (invoice.status === -1 || invoice.status === 'cancel' || invoice.status === 'expire') statusText = 'Gagal';
 
-    const tableColumn = ["Deskripsi", "Tanggal", "Batas Waktu", "Status", "Total"];
-    const tableRows = [[
-        "Tagihan Paket Internet", 
-        new Date(invoice.invoiceDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
-        new Date(invoice.dueDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
-        statusText,
-        `Rp ${Number(invoice.totalAmount).toLocaleString('id-ID')}`
-    ]];
+    doc.setFont('helvetica', 'bold');
+    doc.text('Status:', 8, 56);
+    if (statusText === 'Lunas') {
+      doc.setTextColor(34, 197, 94); // Emerald-500
+    } else if (statusText === 'Gagal') {
+      doc.setTextColor(239, 68, 68); // Rose-500
+    } else {
+      doc.setTextColor(245, 158, 11); // Amber-500
+    }
+    doc.text(statusText, 72, 56, { align: 'right' });
+    doc.setTextColor(30, 41, 59); // Reset color to slate-800
 
-    doc.autoTable({
-      head: [tableColumn],
-      body: tableRows,
-      startY: 50,
-      theme: 'grid',
-      headStyles: { fillColor: [22, 163, 74] }
-    });
+    // Separator line (Dashed)
+    doc.setLineDash([1, 1], 0);
+    doc.line(8, 60, 72, 60);
 
-    doc.save(`Invoice_${invoice.id}.pdf`);
+    // Items Section Header
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.text('DESKRIPSI', 8, 66);
+    doc.text('TOTAL', 72, 66, { align: 'right' });
+
+    // Solid Divider
+    doc.setLineDash([], 0); // Solid
+    doc.setDrawColor(226, 232, 240); // Slate-200
+    doc.line(8, 69, 72, 69);
+
+    // Find subscription package name
+    const sub = subscriptions.find(s => s.id === invoice.subscriptionId);
+    const pkg = sub ? packages.find(p => p.id === sub.packageId) : null;
+    const packageName = pkg ? pkg.packageName : (user.plan || 'Paket Internet WiFi');
+    const speedText = pkg ? `Kecepatan ${pkg.speed}` : 'Layanan WiFi Aktif';
+
+    // Item details
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.text(packageName, 8, 74);
+    
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100);
+    doc.text(speedText, 8, 79);
+    doc.text('1x', 8, 84);
+    
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(7.5);
+    doc.setTextColor(30, 41, 59);
+    doc.text(`Rp ${Number(invoice.totalAmount).toLocaleString('id-ID')}`, 72, 79, { align: 'right' });
+
+    // Separator line (Dashed)
+    doc.setDrawColor(203, 213, 225);
+    doc.setLineDash([1, 1], 0);
+    doc.line(8, 88, 72, 88);
+
+    // Total Amount
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9);
+    doc.text('TOTAL BELANJA', 8, 95);
+    doc.text(`Rp ${Number(invoice.totalAmount).toLocaleString('id-ID')}`, 72, 95, { align: 'right' });
+
+    // Separator line (Dashed)
+    doc.setLineDash([1, 1], 0);
+    doc.line(8, 100, 72, 100);
+
+    // Footer Messages
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(100);
+    doc.text('Terima Kasih Telah Berlangganan!', 40, 108, { align: 'center' });
+    doc.text('Simpan struk ini sebagai bukti pembayaran sah.', 40, 113, { align: 'center' });
+
+    // Barcode design
+    const drawBarcode = (doc, x, y, width, height) => {
+      doc.setLineDash([], 0);
+      doc.setDrawColor(30, 41, 59);
+      doc.setFillColor(30, 41, 59);
+      let currentX = x;
+      const barPatterns = [1, 2, 1, 3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 1, 4, 2, 1, 3, 1, 2, 1];
+      const sum = barPatterns.reduce((a, b) => a + b, 0);
+      const scale = width / sum;
+      barPatterns.forEach((p, idx) => {
+        const w = p * scale;
+        if (idx % 2 === 0) {
+          doc.rect(currentX, y, w, height, 'F');
+        }
+        currentX += w;
+      });
+    };
+
+    drawBarcode(doc, 20, 120, 40, 8);
+
+    // Barcode subtitle text (Transaction Code)
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(6.5);
+    doc.setTextColor(120);
+    doc.text(txCode, 40, 131, { align: 'center' });
+
+    // Preview PDF in new window
+    const blob = doc.output('blob');
+    const blobUrl = URL.createObjectURL(blob);
+    window.open(blobUrl, '_blank');
   };
 
   const activeInvoices = invoices.filter(inv => inv.status === 0 || inv.status === 'pending');
