@@ -252,14 +252,52 @@ export default function AdminReports() {
   };
 
   // ─── PDF Export ───────────────────────────────────────
+  const createWifiLogo = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    
+    // Background circle
+    ctx.fillStyle = '#2563eb'; // Brand blue
+    ctx.beginPath();
+    ctx.arc(60, 60, 56, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Draw Wifi icon in white
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    
+    // Dot
+    ctx.beginPath();
+    ctx.arc(60, 85, 4, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Arcs
+    ctx.beginPath();
+    ctx.arc(60, 85, 20, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 40, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 60, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    return canvas.toDataURL('image/png');
+  };
+
   const generatePDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(20);
-    doc.setTextColor(37, 99, 235);
-    doc.text('Laporan Keuangan — NetBilling WiFi', 14, 22);
-    doc.setFontSize(10);
-    doc.setTextColor(100);
-    doc.text(`Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 30);
+    const logoBase64 = createWifiLogo();
+
+    doc.setProperties({
+      title: 'Laporan Keuangan NetBilling WiFi'
+    });
 
     const tableRows = filtered.map(inv => [
       inv.id.substring(0, 10).toUpperCase(),
@@ -270,16 +308,70 @@ export default function AdminReports() {
       getStatusInfo(inv.status).label,
     ]);
 
+    const totalPagesExp = '{total_pages_count_string}';
+
     doc.autoTable({
       head: [['ID', 'Tgl Invoice', 'Jatuh Tempo', 'Pelanggan', 'Nominal', 'Status']],
       body: tableRows,
-      startY: 38,
+      margin: { top: 32, bottom: 20 },
+      startY: 32,
       theme: 'grid',
       styles: { font: 'helvetica', fontSize: 9 },
       headStyles: { fillColor: [37, 99, 235] },
+      didDrawPage: (data) => {
+        const pageSize = doc.internal.pageSize;
+        const pageWidth = pageSize.width ? pageSize.width : pageSize.getWidth();
+        const pageHeight = pageSize.height ? pageSize.height : pageSize.getHeight();
+
+        // --- DRAW HEADER ---
+        // Add Logo Image
+        doc.addImage(logoBase64, 'PNG', 14, 8, 14, 14);
+
+        // Brand Text
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(37, 99, 235); // Brand blue
+        doc.text('NetBilling', 32, 14);
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100);
+        doc.text('Sistem Billing WiFi', 32, 19);
+
+        // Document Title (Right-aligned)
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(30, 41, 59); // Slate-800
+        doc.text('LAPORAN KEUANGAN', pageWidth - 14, 14, { align: 'right' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(120);
+        doc.text(`Dicetak: ${new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })}`, pageWidth - 14, 19, { align: 'right' });
+
+        // Divider line
+        doc.setDrawColor(226, 232, 240); // Slate-200
+        doc.setLineWidth(0.5);
+        doc.line(14, 25, pageWidth - 14, 25);
+
+        // --- DRAW FOOTER ---
+        const pageNumber = doc.internal.getNumberOfPages();
+        const footerStr = `Halaman ${pageNumber} dari ${totalPagesExp}`;
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(150);
+        doc.text(footerStr, pageWidth - 14, pageHeight - 10, { align: 'right' });
+      }
     });
 
-    doc.save('laporan_keuangan_netbilling.pdf');
+    if (typeof doc.putTotalPages === 'function') {
+      doc.putTotalPages(totalPagesExp);
+    }
+
+    // Open PDF preview in a new window/tab
+    const blob = doc.output('blob');
+    const blobUrl = URL.createObjectURL(blob);
+    window.open(blobUrl, '_blank');
   };
 
   // ─── Ringkasan ────────────────────────────────────────
