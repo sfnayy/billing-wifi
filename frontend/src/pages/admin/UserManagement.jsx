@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Trash2, Edit, Loader, X, Save, FileDown } from 'lucide-react';
+import { Trash2, Edit, Loader, X, Save, Download } from 'lucide-react';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import toast from 'react-hot-toast';
@@ -158,36 +158,126 @@ export default function UserManagement() {
     }
   };
 
+  const createWifiLogo = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 120;
+    canvas.height = 120;
+    const ctx = canvas.getContext('2d');
+    
+    // Background circle
+    ctx.fillStyle = '#2563eb'; // Brand blue
+    ctx.beginPath();
+    ctx.arc(60, 60, 56, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Draw Wifi icon in white
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    
+    // Dot
+    ctx.beginPath();
+    ctx.arc(60, 85, 4, 0, 2 * Math.PI);
+    ctx.fill();
+    
+    // Arcs
+    ctx.beginPath();
+    ctx.arc(60, 85, 20, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 40, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    ctx.beginPath();
+    ctx.arc(60, 85, 60, Math.PI * 1.25, Math.PI * 1.75);
+    ctx.stroke();
+    
+    return canvas.toDataURL('image/png');
+  };
+
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.text("Laporan Data Pelanggan WiFi", 14, 15);
-    doc.setFontSize(10);
-    doc.text(`Dicetak pada: ${new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })}`, 14, 22);
+    const logoBase64 = createWifiLogo();
+
+    doc.setProperties({
+      title: 'Laporan Data Pelanggan NetBilling WiFi'
+    });
 
     const tableColumn = ["No", "Nama", "Email", "Paket Layanan", "Role"];
-    const tableRows = [];
+    const tableRows = users.map((user, index) => [
+      index + 1,
+      user.name,
+      user.email,
+      user.plan || '-',
+      user.role === 'admin' ? 'Admin' : 'Pelanggan'
+    ]);
 
-    users.forEach((user, index) => {
-      const userData = [
-        index + 1,
-        user.name,
-        user.email,
-        user.plan || '-',
-        user.role
-      ];
-      tableRows.push(userData);
-    });
+    const totalPagesExp = '{total_pages_count_string}';
 
     doc.autoTable({
       head: [tableColumn],
       body: tableRows,
-      startY: 28,
+      margin: { top: 32, bottom: 20 },
+      startY: 32,
       theme: 'grid',
-      styles: { fontSize: 9 },
-      headStyles: { fillColor: [14, 165, 233] }, // brand color approximation (sky/blue)
+      styles: { font: 'helvetica', fontSize: 9 },
+      headStyles: { fillColor: [37, 99, 235] },
+      didDrawPage: (data) => {
+        const pageSize = doc.internal.pageSize;
+        const pageWidth = pageSize.width ? pageSize.width : pageSize.getWidth();
+        const pageHeight = pageSize.height ? pageSize.height : pageSize.getHeight();
+
+        // --- DRAW HEADER ---
+        // Add Logo Image
+        doc.addImage(logoBase64, 'PNG', 14, 8, 14, 14);
+
+        // Brand Text
+        doc.setFontSize(14);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(37, 99, 235); // Brand blue
+        doc.text('NetBilling', 32, 14);
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(100);
+        doc.text('Sistem Billing WiFi', 32, 19);
+
+        // Document Title (Right-aligned)
+        doc.setFontSize(11);
+        doc.setFont('helvetica', 'bold');
+        doc.setTextColor(30, 41, 59); // Slate-800
+        doc.text('LAPORAN DATA PELANGGAN', pageWidth - 14, 14, { align: 'right' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(120);
+        doc.text(`Dicetak: ${new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' })}`, pageWidth - 14, 19, { align: 'right' });
+
+        // Divider line
+        doc.setDrawColor(226, 232, 240); // Slate-200
+        doc.setLineWidth(0.5);
+        doc.line(14, 25, pageWidth - 14, 25);
+
+        // --- DRAW FOOTER ---
+        const pageNumber = doc.internal.getNumberOfPages();
+        const footerStr = `Halaman ${pageNumber} dari ${totalPagesExp}`;
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.setTextColor(150);
+        doc.text(footerStr, pageWidth - 14, pageHeight - 10, { align: 'right' });
+      }
     });
 
-    doc.save("Laporan_Pelanggan.pdf");
+    if (typeof doc.putTotalPages === 'function') {
+      doc.putTotalPages(totalPagesExp);
+    }
+
+    // Open PDF preview in a new window/tab
+    const blob = doc.output('blob');
+    const blobUrl = URL.createObjectURL(blob);
+    window.open(blobUrl, '_blank');
   };
 
   if (loading) return <div className="p-8 flex justify-center"><Loader className="animate-spin text-brand-500 w-8 h-8"/></div>;
@@ -198,9 +288,9 @@ export default function UserManagement() {
         <h2 className="text-3xl font-bold text-slate-800 tracking-tight">Manajemen Pelanggan</h2>
         <button 
           onClick={exportPDF} 
-          className="flex items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-white font-medium rounded-xl shadow-sm transition-colors"
+          className="flex items-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white rounded-xl shadow-md transition-colors text-sm font-semibold"
         >
-          <FileDown size={18} />
+          <Download size={16} />
           Cetak PDF
         </button>
       </div>
